@@ -209,7 +209,7 @@ print("\nExecuting Intervention: Changing days to Christmas (Is_Christmas_Season
 print("\nExecuting Aligned Intervention: Changing days to Christmas (Is_Christmas_Season = 1) with correct Dates...")
 
 #num_synthetic_samples = len(target_df)
-num_synthetic_samples = min(len(target_df), 50000)
+num_synthetic_samples = len(target_df)
 sampled_target = target_domain_train.sample(n=num_synthetic_samples, replace=True, random_state=CONFIG['random_seed'])
 
 aligned_month_sin = sampled_target['Month_sin'].values
