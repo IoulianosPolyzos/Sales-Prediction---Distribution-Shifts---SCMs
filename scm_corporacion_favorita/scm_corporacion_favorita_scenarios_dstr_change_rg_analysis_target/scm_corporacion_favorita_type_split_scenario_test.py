@@ -38,7 +38,7 @@ from utils_scm import (
     generate_synthetic_data,
     create_hybrid_dataset,
     run_whyshift_region_analysis,
-    extract_high_shift_rules, get_mixed_setting_hybrid_weights
+    extract_high_shift_rules, get_label_aware_hybrid_weights
 )
 from whyshift.region_analysis import shared_reweight
 
@@ -374,13 +374,15 @@ for col in classifier_nodes:
         X_test[col] = pd.Categorical(X_test[col].astype(str), categories=X_hybrid[col].cat.categories)
 print("\nTraining ML Model on Hybrid Dataset...")
 ml_model_hbr = LGBMRegressor(**lgb_params)
-weights, wsyn, fidelity = get_mixed_setting_hybrid_weights(
-    train_df=train_df,
-    source_domain_train=source_domain_train,
-    target_domain_train=target_domain_train,
+weights, wsyn, fidelity, preserved_ratio = get_label_aware_hybrid_weights(
+    source_df=source_domain_train,
+    adaptation_df=target_domain_train,
     synthetic_df=synthetic_dataset,
-    target_col='unit_sales',
-    ml_model_syn=ml_model_syn
+    feature_graph=feature_graph,
+    target_col='Weekly_Sales',
+    categorical_nodes=categorical_nodes,
+    ml_model_syn=ml_model_syn,
+    mixed_test=True
 )
 
 ml_model_hbr.fit(X_hybrid, y_hybrid, sample_weight=weights, categorical_feature=categorical_nodes)

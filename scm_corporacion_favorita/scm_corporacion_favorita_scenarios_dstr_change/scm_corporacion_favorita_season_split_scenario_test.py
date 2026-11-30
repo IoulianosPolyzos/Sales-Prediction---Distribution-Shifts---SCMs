@@ -36,7 +36,7 @@ from utils_scm import (
     setup_mechanisms,
     generate_synthetic_data,
     create_hybrid_dataset,
-    run_whyshift_region_analysis, get_mixed_setting_hybrid_weights
+    run_whyshift_region_analysis, get_label_aware_hybrid_weights
 )
 
 from scm_corporacion_favorita.scm_favorita_graph_utils import build_feature_graph
@@ -332,13 +332,15 @@ for col in classifier_nodes:
         X_test[col] = pd.Categorical(X_test[col].astype(str), categories=X_hybrid[col].cat.categories)
 print("\nTraining ML Model on Hybrid Dataset...")
 ml_model_hbr = LGBMRegressor(**lgb_params)
-weights, wsyn, fidelity = get_mixed_setting_hybrid_weights(
-    train_df=train_df,
-    source_domain_train=source_domain_train,
-    target_domain_train=target_domain_train,
+weights, wsyn, fidelity, preserved_ratio = get_label_aware_hybrid_weights(
+    source_df=source_domain_train,
+    adaptation_df=target_domain_train,
     synthetic_df=synthetic_dataset,
+    feature_graph=feature_graph,
     target_col='unit_sales',
-    ml_model_syn=ml_model_syn
+    categorical_nodes=categorical_nodes,
+    ml_model_syn=ml_model_syn,
+    mixed_test=True
 )
 
 ml_model_hbr.fit(X_hybrid, y_hybrid, sample_weight=weights, categorical_feature=categorical_nodes)
