@@ -110,7 +110,8 @@ print(f"Holdout Test shape (for evaluation): {holdout_test_df.shape}")
 # Verify exact domain separation
 assert set(source_cities).isdisjoint(set(target_cities)), "Train/Test cities overlap!"
 print("✓ Domain separation verified")
-
+import gc
+gc.collect()
 # %%
 print("PART 3: PREPROCESSING")
 
@@ -397,7 +398,7 @@ run_whyshift_region_analysis(
 
 # 4. Hybrid vs Target
 run_whyshift_region_analysis(
-    df_source=hybrid_sample, df_target=target_df,
+    df_source=hybrid_sample, df_target=target_sample,
     target_col=target_col, categorical_nodes=categorical_nodes, lgb_params=lgb_params,
     source_name="Hybrid", target_name="Target", plot_filename="FAV_HYBRID_TARGET_CITY_REGION.png"
 )
