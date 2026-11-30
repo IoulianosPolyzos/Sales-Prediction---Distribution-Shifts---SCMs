@@ -241,7 +241,6 @@ def get_label_free_hybrid_weights(
             w_src = np.clip(ratio / np.mean(ratio), 0.25, 3.5)
             w_src = w_src / np.mean(w_src)
 
-    # 20 * 3e-5 = 0.0006 < 0.001 (default min_child_weight): αποτρέπει αμιγώς συνθετικά φύλλα
     wsyn = 3e-5
     weights = np.concatenate([
         w_src,
