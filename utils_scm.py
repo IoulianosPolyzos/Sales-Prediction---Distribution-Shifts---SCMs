@@ -177,44 +177,74 @@ def get_label_free_hybrid_weights(
             wsyn = float(np.clip(180.0 / n_syn, 0.001, 0.002))
             auc = 0.50
 
-    else:
-        unseen_entity_id = False
-        unseen_regime_cat = False
+        weights = np.concatenate([
+            np.ones(len(source_df), dtype=np.float64),
+            np.full(len(synthetic_df), wsyn, dtype=np.float64)
+        ])
+        return weights, wsyn, auc, active_ratio
 
-        for col in cat_cols:
-            src_vals = set(X_s[col].astype(str).unique())
-            tgt_vals = set(X_t[col].astype(str).unique())
-            if len(tgt_vals - src_vals) > 0:
-                if len(src_vals | tgt_vals) > 10:
-                    unseen_entity_id = True
-                else:
-                    unseen_regime_cat = True
+    excluded_cols = set()
+    for col in cat_cols:
+        src_vals = set(X_s[col].astype(str).unique())
+        tgt_vals = set(X_t[col].astype(str).unique())
+        if len(tgt_vals - src_vals) > 0:
+            excluded_cols.add(col)
 
-        unseen_continuous = False
-        if not (unseen_entity_id or unseen_regime_cat):
-            num_cols = [c for c in X_s.columns if c not in cat_cols]
-            for col in num_cols:
-                s_vals = pd.to_numeric(X_s[col], errors="coerce").dropna()
-                t_vals = pd.to_numeric(X_t[col], errors="coerce").dropna()
-                if len(s_vals) > 0 and len(t_vals) > 0:
-                    q01, q99 = np.percentile(s_vals, [1, 99])
-                    if float(((t_vals < q01) | (t_vals > q99)).mean()) > 0.25:
-                        unseen_continuous = True
-                        break
+    num_cols = [c for c in X_s.columns if c not in cat_cols]
+    for col in num_cols:
+        s_vals = pd.to_numeric(X_s[col], errors="coerce").dropna()
+        t_vals = pd.to_numeric(X_t[col], errors="coerce").dropna()
+        if len(s_vals) > 0 and len(t_vals) > 0:
+            q01, q99 = np.percentile(s_vals, [1, 99])
+            if float(((t_vals < q01) | (t_vals > q99)).mean()) > 0.25:
+                excluded_cols.add(col)
 
-        n_src = max(len(source_df), 1)
-        if unseen_entity_id:
-            wsyn = float(np.clip((0.025 * n_src) / n_syn, 0.01, 0.35))
-            auc = 1.00
-        elif unseen_regime_cat or unseen_continuous:
-            wsyn = float(np.clip((0.006 * n_src) / n_syn, 0.005, 0.20))
-            auc = 0.99
-        else:
-            wsyn = float(np.clip((0.002 * n_src) / n_syn, 0.001, 0.05))
-            auc = 0.50
+    shared_cols = [c for c in X_s.columns if c not in excluded_cols]
+    w_src = np.ones(len(source_df), dtype=np.float64)
+    auc = 0.50
 
+    if len(shared_cols) > 0:
+        X_syn_shared = synthetic_df[shared_cols].copy()
+        X_src_shared = X_s[shared_cols].copy()
+        shared_cats = [c for c in shared_cols if c in cat_cols]
+
+        for col in shared_cats:
+            cats = pd.Index(
+                np.unique(np.concatenate([X_src_shared[col].astype(str).values, X_syn_shared[col].astype(str).values]))
+            )
+            X_src_shared[col] = pd.Categorical(X_src_shared[col].astype(str), categories=cats)
+            X_syn_shared[col] = pd.Categorical(X_syn_shared[col].astype(str), categories=cats)
+
+        n_clf = min(100000, len(X_src_shared), len(X_syn_shared))
+        src_sub = X_src_shared.sample(n=n_clf, random_state=42)
+        syn_sub = X_syn_shared.sample(n=n_clf, random_state=42)
+
+        X_clf = pd.concat([src_sub, syn_sub], ignore_index=True)
+        y_clf = np.concatenate([np.zeros(n_clf, dtype=int), np.ones(n_clf, dtype=int)])
+
+        X_tr, X_va, y_tr, y_va = train_test_split(X_clf, y_clf, test_size=0.2, random_state=42, stratify=y_clf)
+        clf = LGBMClassifier(
+            n_estimators=60,
+            max_depth=4,
+            num_leaves=15,
+            learning_rate=0.05,
+            n_jobs=4,
+            random_state=42,
+            verbose=-1
+        )
+        clf.fit(X_tr, y_tr, categorical_feature=shared_cats)
+        auc = float(roc_auc_score(y_va, clf.predict_proba(X_va)[:, 1]))
+
+        if auc > 0.53:
+            p_target = np.clip(clf.predict_proba(X_src_shared)[:, 1], 0.05, 0.95)
+            ratio = p_target / (1.0 - p_target)
+            w_src = np.clip(ratio / np.mean(ratio), 0.25, 3.5)
+            w_src = w_src / np.mean(w_src)
+
+    # 20 * 3e-5 = 0.0006 < 0.001 (default min_child_weight): αποτρέπει αμιγώς συνθετικά φύλλα
+    wsyn = 3e-5
     weights = np.concatenate([
-        np.ones(len(source_df), dtype=np.float64),
+        w_src,
         np.full(len(synthetic_df), wsyn, dtype=np.float64)
     ])
     return weights, wsyn, auc, active_ratio
