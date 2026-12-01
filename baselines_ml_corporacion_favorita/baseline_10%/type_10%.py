@@ -20,9 +20,8 @@ print(" Loading Favorita Dataset from Parquet...")
 df_raw = pd.read_parquet(PARQUET_PATH)
 
 # Clean up columns
-df_raw = df_raw.drop(
-    columns=[ "date", "Season", "DayOfWeek", "Month",
-             "WeekOfYear"], errors='ignore')
+
+df_raw = df_raw.drop(columns=[ "date", "id", "item_nbr", "Season", "DayOfWeek", "Month", "WeekOfYear"], errors='ignore')
 df_raw.columns = df_raw.columns.str.strip()
 
 # Manual One-Hot Encoding
