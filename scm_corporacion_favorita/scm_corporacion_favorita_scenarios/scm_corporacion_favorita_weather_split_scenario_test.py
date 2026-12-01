@@ -208,8 +208,8 @@ print(f"Feature-level graph: {feature_graph.number_of_nodes()} nodes, {feature_g
 #     print(f"ERROR: Domain adaptation failed: {e}")
 #     raise
 
-CHECKPOINT_DIR = project_root / "checkpoints" / "favorita_type"
-STAGE_NAME = "type_adapted"
+CHECKPOINT_DIR = project_root / "checkpoints" / "favorita_weather"
+STAGE_NAME = "weather_adapted"
 USE_CHECKPOINT = False
 
 scm_files = sorted(CHECKPOINT_DIR.glob(f"scm_{STAGE_NAME}_*.pkl"))
