@@ -36,7 +36,7 @@ from utils_scm import (
     setup_mechanisms,
     generate_synthetic_data,
     create_hybrid_dataset,
-    run_whyshift_region_analysis, get_label_free_hybrid_weights
+    run_whyshift_region_analysis, get_label_free_hybrid_weights, save_checkpoint, load_checkpoint
 )
 
 from scm_corporacion_favorita.scm_favorita_graph_utils import build_feature_graph
@@ -172,41 +172,96 @@ print(f"Direct children of Weather: {set(macro_graph.successors('Weather'))}")
 print(f"Feature-level graph: {feature_graph.number_of_nodes()} nodes, {feature_graph.number_of_edges()} edges")
 
 # %%
-print("PART 6: FITTING STRUCTURAL CAUSAL MODEL ON TRAINING DATA")
+# print("PART 6: FITTING STRUCTURAL CAUSAL MODEL ON TRAINING DATA")
+#
+# scm = gcm.StructuralCausalModel(feature_graph)
+#
+# try:
+#     setup_mechanisms(scm, feature_graph, classifier_nodes, categorical_nodes, lgb_params)
+#     print(f"Fitting SCM on training data (Weather Conditions {CONFIG['source_weather']})...")
+#     gcm.fit(scm, source_df)
+#     print("✓ Initial fit complete")
+# except Exception as e:
+#     print(f"ERROR: Failed to fit SCM: {e}")
+#     raise
+#
+# # %%
+# print("PART 7: SUPERVISED DOMAIN ADAPTATION")
+#
+# ordered_nodes = list(nx.topological_sort(feature_graph))
+# nodes_to_refit = [
+#     n for n in ordered_nodes
+#     if n in affected_feature_nodes and n != "unit_sales"
+# ]
+#
+# print(f"\nAdapting mechanisms to adaptation set ({len(nodes_to_refit)} nodes)...")
+# try:
+#     refit_count = 0
+#     for node in nodes_to_refit:
+#         try:
+#             fit_causal_model_of_target(scm, node, adaptation_df)
+#             refit_count += 1
+#         except Exception as e:
+#             print(f"Failed refit on {node}: {e}")
+#     print(f"✓ Concept shift adaptation complete ({refit_count}/{len(nodes_to_refit)} nodes)")
+# except Exception as e:
+#     print(f"ERROR: Domain adaptation failed: {e}")
+#     raise
 
-scm = gcm.StructuralCausalModel(feature_graph)
+CHECKPOINT_DIR = project_root / "checkpoints" / "favorita_type"
+STAGE_NAME = "type_adapted"
+USE_CHECKPOINT = False
 
-try:
-    setup_mechanisms(scm, feature_graph, classifier_nodes, categorical_nodes, lgb_params)
-    print(f"Fitting SCM on training data (Weather Conditions {CONFIG['source_weather']})...")
-    gcm.fit(scm, source_df)
-    print("✓ Initial fit complete")
-except Exception as e:
-    print(f"ERROR: Failed to fit SCM: {e}")
-    raise
+scm_files = sorted(CHECKPOINT_DIR.glob(f"scm_{STAGE_NAME}_*.pkl"))
+meta_files = sorted(CHECKPOINT_DIR.glob(f"metadata_{STAGE_NAME}_*.pkl"))
 
-# %%
-print("PART 7: SUPERVISED DOMAIN ADAPTATION")
+if USE_CHECKPOINT and scm_files and meta_files:
+    print("PART 6 & 7: LOADING SCM FROM CHECKPOINT")
+    scm, metadata = load_checkpoint(scm_files[-1], meta_files[-1])
+else:
+    print("PART 6: FITTING STRUCTURAL CAUSAL MODEL ON TRAINING DATA")
+    scm = gcm.StructuralCausalModel(feature_graph)
+    try:
+        setup_mechanisms(scm, feature_graph, classifier_nodes, categorical_nodes, lgb_params)
+        print("Fitting SCM on training data (Normal Days)...")
+        gcm.fit(scm, source_df)
+        print("✓ Initial fit complete")
+    except Exception as e:
+        print(f"ERROR: Failed to fit SCM: {e}")
+        raise
 
-ordered_nodes = list(nx.topological_sort(feature_graph))
-nodes_to_refit = [
-    n for n in ordered_nodes
-    if n in affected_feature_nodes and n != "unit_sales"
-]
+    print("PART 7: SUPERVISED DOMAIN ADAPTATION")
+    ordered_nodes = list(nx.topological_sort(feature_graph))
+    nodes_to_refit = [
+        n for n in ordered_nodes
+        if n in affected_feature_nodes and n != "unit_sales"
+    ]
 
-print(f"\nAdapting mechanisms to adaptation set ({len(nodes_to_refit)} nodes)...")
-try:
-    refit_count = 0
-    for node in nodes_to_refit:
-        try:
-            fit_causal_model_of_target(scm, node, adaptation_df)
-            refit_count += 1
-        except Exception as e:
-            print(f"Failed refit on {node}: {e}")
-    print(f"✓ Concept shift adaptation complete ({refit_count}/{len(nodes_to_refit)} nodes)")
-except Exception as e:
-    print(f"ERROR: Domain adaptation failed: {e}")
-    raise
+    print(f"\nAdapting mechanisms to adaptation set ({len(nodes_to_refit)} nodes)...")
+    try:
+        refit_count = 0
+        for node in nodes_to_refit:
+            try:
+                fit_causal_model_of_target(scm, node, adaptation_df)
+                refit_count += 1
+            except Exception as e:
+                print(f"Failed refit on {node}: {e}")
+        print(f"✓ Concept shift adaptation complete ({refit_count}/{len(nodes_to_refit)} nodes)")
+    except Exception as e:
+        print(f"ERROR: Domain adaptation failed: {e}")
+        raise
+
+    sales_parents = sorted(list(feature_graph.predecessors("unit_sales")))
+    save_checkpoint(
+        scm=scm,
+        feature_graph=feature_graph,
+        parents=sales_parents,
+        metrics={},
+        checkpoint_dir=CHECKPOINT_DIR,
+        stage_name=STAGE_NAME
+    )
+
+
 
 # %%
 print("PART 8 & 9: SYNTHETIC AND HYBRID DATA GENERATION")
