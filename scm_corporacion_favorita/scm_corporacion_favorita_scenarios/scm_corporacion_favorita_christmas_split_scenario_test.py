@@ -424,6 +424,16 @@ results_df = pd.DataFrame({
 print("\nFirst 10 predictions:")
 print(results_df)
 
+
+X_base = source_df[X_hybrid.columns].copy()
+for col in categorical_nodes:
+    if col in X_base.columns:
+        X_base[col] = pd.Categorical(X_base[col].astype(str), categories=X_hybrid[col].cat.categories)
+
+base_model = LGBMRegressor(**lgb_params)
+base_model.fit(X_base, source_df['unit_sales'], categorical_feature=categorical_nodes)
+y_pred_base = base_model.predict(X_test)
+print(f"Fair Baseline MAE: {mean_absolute_error(y_test, y_pred_base):.2f}")
 # %%
 print("PART 10: WHYSHIFT REGION ANALYSIS (DEGRADATION & RISK REGIONS)")
 

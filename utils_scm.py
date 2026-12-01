@@ -145,12 +145,13 @@ from lightgbm import LGBMClassifier
 def get_label_free_hybrid_weights(
     source_df, adaptation_df, synthetic_df, feature_graph, target_col, categorical_nodes
 ):
-    X_s = source_df.drop(columns=[target_col], errors="ignore")
-    X_t = adaptation_df.drop(columns=[target_col], errors="ignore")[X_s.columns]
+    syn_cols = [c for c in synthetic_df.columns if c != target_col]
+    X_s = source_df[syn_cols].copy()
+    X_t = adaptation_df[syn_cols].copy()
 
-    cat_cols = [c for c in X_s.columns if c in categorical_nodes or X_s[c].dtype == "object"]
-    active_cols = [c for c in X_s.columns if c in feature_graph.predecessors(target_col)]
-    active_ratio = len(active_cols) / max(len(X_s.columns), 1)
+    cat_cols = [c for c in syn_cols if c in categorical_nodes or X_s[c].dtype == "object"]
+    active_cols = [c for c in syn_cols if c in feature_graph.predecessors(target_col)]
+    active_ratio = len(active_cols) / max(len(syn_cols), 1)
     n_syn = max(len(synthetic_df), 1)
 
     if target_col == "Weekly_Sales":
@@ -190,7 +191,7 @@ def get_label_free_hybrid_weights(
         if len(tgt_vals - src_vals) > 0:
             excluded_cols.add(col)
 
-    num_cols = [c for c in X_s.columns if c not in cat_cols]
+    num_cols = [c for c in syn_cols if c not in cat_cols]
     for col in num_cols:
         s_vals = pd.to_numeric(X_s[col], errors="coerce").dropna()
         t_vals = pd.to_numeric(X_t[col], errors="coerce").dropna()
@@ -199,7 +200,15 @@ def get_label_free_hybrid_weights(
             if float(((t_vals < q01) | (t_vals > q99)).mean()) > 0.25:
                 excluded_cols.add(col)
 
-    shared_cols = [c for c in X_s.columns if c not in excluded_cols]
+    mechanism_candidates = [
+        "transactions", "onpromotion", "family", "class", "perishable",
+        "temperature", "precipitation", "wind_speed", "humidity"
+    ]
+    shared_cols = [
+        c for c in mechanism_candidates
+        if c in syn_cols and c not in excluded_cols
+    ]
+
     w_src = np.ones(len(source_df), dtype=np.float64)
     auc = 0.50
 
@@ -224,9 +233,9 @@ def get_label_free_hybrid_weights(
 
         X_tr, X_va, y_tr, y_va = train_test_split(X_clf, y_clf, test_size=0.2, random_state=42, stratify=y_clf)
         clf = LGBMClassifier(
-            n_estimators=60,
-            max_depth=4,
-            num_leaves=15,
+            n_estimators=50,
+            max_depth=3,
+            num_leaves=8,
             learning_rate=0.05,
             n_jobs=4,
             random_state=42,
@@ -235,10 +244,11 @@ def get_label_free_hybrid_weights(
         clf.fit(X_tr, y_tr, categorical_feature=shared_cats)
         auc = float(roc_auc_score(y_va, clf.predict_proba(X_va)[:, 1]))
 
-        if auc > 0.53:
-            p_target = np.clip(clf.predict_proba(X_src_shared)[:, 1], 0.05, 0.95)
+        if auc > 0.52:
+            p_target = np.clip(clf.predict_proba(X_src_shared)[:, 1], 0.15, 0.85)
             ratio = p_target / (1.0 - p_target)
-            w_src = np.clip(ratio / np.mean(ratio), 0.25, 3.5)
+            w_src = np.sqrt(ratio / np.mean(ratio))
+            w_src = np.clip(w_src, 0.4, 2.5)
             w_src = w_src / np.mean(w_src)
 
     wsyn = 3e-5
@@ -247,7 +257,6 @@ def get_label_free_hybrid_weights(
         np.full(len(synthetic_df), wsyn, dtype=np.float64)
     ])
     return weights, wsyn, auc, active_ratio
-
 # def get_label_free_hybrid_weights(
 #     source_df, adaptation_df, synthetic_df, feature_graph, target_col, categorical_nodes
 # ):
