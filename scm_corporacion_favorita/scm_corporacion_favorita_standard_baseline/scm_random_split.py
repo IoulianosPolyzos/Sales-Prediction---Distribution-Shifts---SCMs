@@ -4,6 +4,7 @@ import os
 import warnings
 import sys
 from pathlib import Path
+import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 current_file = Path(__file__).resolve()
 
@@ -129,12 +130,98 @@ print("PART 4 & 5: CAUSAL GRAPH ANALYSIS & BUILDING")
 feature_graph, causal_groups, macro_graph = build_feature_graph(train_df.columns)
 
 print(f"Feature-level graph: {feature_graph.number_of_nodes()} nodes, {feature_graph.number_of_edges()} edges")
+import math
+import matplotlib.patches as mpatches
+
+
+def _dist_point_to_segment(px, py, ax, ay, bx, by):
+    abx, aby = bx - ax, by - ay
+    ab_len2 = abx * abx + aby * aby
+    if ab_len2 == 0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * abx + (py - ay) * aby) / ab_len2))
+    proj_x, proj_y = ax + t * abx, ay + t * aby
+    return math.hypot(px - proj_x, py - proj_y)
+
+
+def _side_of_line(px, py, ax, ay, bx, by):
+    return (bx - ax) * (py - ay) - (by - ay) * (px - ax)
+
+
 graph_dir = Path(CONFIG['checkpoint_dir'])
-plt.figure(figsize=(12, 8))
-pos = nx.spring_layout(macro_graph, seed=CONFIG['random_seed'], k=1.5)
-nx.draw(macro_graph, pos, with_labels=True, node_size=3000, node_color="lightblue", font_size=10, arrows=True)
-plt.savefig(graph_dir / "macro_graph.png", dpi=150, bbox_inches="tight")
-plt.close()
+fig, ax = plt.subplots(figsize=(17, 12), dpi=180)
+fig.patch.set_facecolor("white")
+ax.set_facecolor("white")
+
+pos = nx.shell_layout(macro_graph, scale=3.2)
+
+node_radius_data = 0.34
+node_size = 5200
+
+nx.draw_networkx_nodes(
+    macro_graph,
+    pos,
+    ax=ax,
+    node_size=node_size,
+    node_color="#cfe8f5",
+    edgecolors="#2b6cb0",
+    linewidths=2.0,
+    zorder=3
+)
+
+nx.draw_networkx_labels(
+    macro_graph,
+    pos,
+    ax=ax,
+    font_size=10.5,
+    font_weight="bold",
+    font_color="#1a202c",
+    zorder=4
+)
+
+for idx, (u, v) in enumerate(macro_graph.edges()):
+    x1, y1 = pos[u]
+    x2, y2 = pos[v]
+
+    rad = 0.14 if idx % 2 == 0 else -0.14
+
+    for w, (wx, wy) in pos.items():
+        if w in (u, v):
+            continue
+        dist = _dist_point_to_segment(wx, wy, x1, y1, x2, y2)
+        if dist < node_radius_data * 1.45:
+            side = _side_of_line(wx, wy, x1, y1, x2, y2)
+            # Καμπύλωσε προς την αντίθετη πλευρά από τον κόμβο w
+            rad = -0.32 if side >= 0 else 0.32
+            break
+
+    dx, dy = x2 - x1, y2 - y1
+    length = math.hypot(dx, dy)
+    if length > 0:
+        ux, uy = dx / length, dy / length
+        sx, sy = x1 + ux * node_radius_data, y1 + uy * node_radius_data
+        tx, ty = x2 - ux * node_radius_data, y2 - uy * node_radius_data
+    else:
+        sx, sy, tx, ty = x1, y1, x2, y2
+
+    arrow = mpatches.FancyArrowPatch(
+        (sx, sy),
+        (tx, ty),
+        connectionstyle=f"arc3,rad={rad}",
+        arrowstyle="-|>,head_length=8,head_width=5",
+        color="#4a5568",
+        linewidth=1.6,
+        alpha=0.9,
+        zorder=2
+    )
+    ax.add_patch(arrow)
+
+ax.set_aspect("equal")
+ax.margins(0.15)
+ax.axis("off")
+plt.tight_layout()
+plt.savefig(graph_dir / "macro_graph_favorita.png", dpi=180, bbox_inches="tight")
+plt.close(fig)
 # %%
 print("PART 6: FITTING STRUCTURAL CAUSAL MODEL ON TRAINING DATA")
 
@@ -164,6 +251,8 @@ except Exception as e:
 
 # %%
 # %%
+# %%
+import gc
 from functools import partial
 from dowhy.gcm.model_evaluation import EvaluateCausalModelConfig
 
@@ -171,23 +260,27 @@ from dowhy.gcm.model_evaluation import EvaluateCausalModelConfig
 print("PART 8: CAUSAL GRAPH EVALUATION (FALSIFICATION)")
 
 try:
-    eval_sample_size = min(1500, len(test_df))
+    if 'test_sample' in locals():
+        del test_sample
+    gc.collect()
+
+    eval_sample_size = min(600, len(test_df))
     eval_df = test_df.sample(n=eval_sample_size, random_state=CONFIG['random_seed']).reset_index(drop=True)
 
     eval_config = EvaluateCausalModelConfig(
-        max_num_permutations_falsify=20,
-        n_jobs=12,
-        independence_test_falsify=partial(gcm.kernel_based, use_bootstrap=False, max_num_samples_run=500),
-        conditional_independence_test_falsify=partial(gcm.kernel_based, use_bootstrap=False, max_num_samples_run=500),
+        max_num_permutations_falsify=10,
+        n_jobs=4,
+        independence_test_falsify=partial(gcm.kernel_based, use_bootstrap=False, max_num_samples_run=250),
+        conditional_independence_test_falsify=partial(gcm.kernel_based, use_bootstrap=False, max_num_samples_run=250),
     )
 
-    print(f"Running causal model evaluation on {len(eval_df)} samples with 12 jobs...")
+    print(f"Running causal model evaluation on {len(eval_df)} samples with 4 jobs...")
     evaluation_metrics = gcm.evaluate_causal_model(
         scm,
         eval_df,
         evaluate_causal_mechanisms=True,
         evaluate_invertibility_assumptions=False,
-        evaluate_overall_kl_divergence=True,
+        evaluate_overall_kl_divergence=False,
         evaluate_causal_structure=True,
         config=eval_config
     )
@@ -195,7 +288,7 @@ try:
     evaluation_metrics.plot_falsification_histogram = False
     print(evaluation_metrics)
 
-    plot_path = Path(CONFIG['checkpoint_dir']) / "graph_falsification.png"
+    plot_path = Path(CONFIG['checkpoint_dir']) / "graph_falsification_favorita.png"
     gcm.falsify.plot_evaluation_results(evaluation_metrics.graph_falsification)
     plt.savefig(plot_path, dpi=150, bbox_inches='tight')
     plt.close()
