@@ -215,7 +215,11 @@ def get_label_free_hybrid_weights(
     if len(shared_cols) > 0:
         X_syn_shared = synthetic_df[shared_cols].copy()
         X_src_shared = X_s[shared_cols].copy()
-        shared_cats = [c for c in shared_cols if c in cat_cols]
+        shared_cats = [
+            c for c in shared_cols
+            if
+            c in cat_cols or X_src_shared[c].dtype == "object" or isinstance(X_syn_shared[c].dtype, pd.CategoricalDtype)
+        ]
 
         for col in shared_cats:
             cats = pd.Index(

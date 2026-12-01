@@ -481,7 +481,7 @@ print(results_df)
 
 
 X_base = source_df[X_hybrid.columns].copy()
-for col in categorical_nodes:
+for col in classifier_nodes:
     if col in X_base.columns:
         X_base[col] = pd.Categorical(X_base[col].astype(str), categories=X_hybrid[col].cat.categories)
 
