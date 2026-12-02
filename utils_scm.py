@@ -248,13 +248,13 @@ def get_label_free_hybrid_weights(
         auc = float(roc_auc_score(y_va, clf.predict_proba(X_va)[:, 1]))
 
         if auc > 0.52:
-            p_target = np.clip(clf.predict_proba(X_src_shared)[:, 1], 0.12, 0.88)
+            p_target = np.clip(clf.predict_proba(X_src_shared)[:, 1], 0.10, 0.90)
             ratio = p_target / (1.0 - p_target)
-            w_src = (ratio / np.mean(ratio)) ** 0.60
-            w_src = np.clip(w_src, 0.35, 2.8)
+            w_src = (ratio / np.mean(ratio)) ** 0.65
+            w_src = np.clip(w_src, 0.30, 3.2)
             w_src = w_src / np.mean(w_src)
 
-    wsyn = 8e-4
+    wsyn = 3e-5
     weights = np.concatenate([
         w_src,
         np.full(len(synthetic_df), wsyn, dtype=np.float64)
