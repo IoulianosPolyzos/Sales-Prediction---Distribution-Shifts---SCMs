@@ -68,7 +68,7 @@ try:
         columns=["date", "id", "item_nbr", "Season", "DayOfWeek", "Month", "WeekOfYear"],
         errors='ignore'
     )
-    df = df.fillna(0)
+    #df = df.fillna(0)
 
     print(f"Dataset shape: {df.shape}")
     print(f"Is_Christmas_Season distribution:")
@@ -227,7 +227,7 @@ print(f"Feature-level graph: {feature_graph.number_of_nodes()} nodes, {feature_g
 
 CHECKPOINT_DIR = project_root / "checkpoints" / "favorita_christmas"
 STAGE_NAME = "christmas_adapted"
-USE_CHECKPOINT = False
+USE_CHECKPOINT = True
 
 scm_files = sorted(CHECKPOINT_DIR.glob(f"scm_{STAGE_NAME}_*.pkl"))
 meta_files = sorted(CHECKPOINT_DIR.glob(f"metadata_{STAGE_NAME}_*.pkl"))
@@ -241,7 +241,8 @@ else:
     try:
         setup_mechanisms(scm, feature_graph, classifier_nodes, categorical_nodes, lgb_params)
         print("Fitting SCM on training data (Normal Days)...")
-        gcm.fit(scm, source_df)
+        #gcm.fit(scm, source_df)
+        gcm.fit(scm, source_df.fillna(0))
         print("✓ Initial fit complete")
     except Exception as e:
         print(f"ERROR: Failed to fit SCM: {e}")
@@ -259,7 +260,8 @@ else:
         refit_count = 0
         for node in nodes_to_refit:
             try:
-                fit_causal_model_of_target(scm, node, adaptation_df)
+                fit_causal_model_of_target(scm, node, adaptation_df.fillna(0))
+                #fit_causal_model_of_target(scm, node, adaptation_df)
                 refit_count += 1
             except Exception as e:
                 print(f"Failed refit on {node}: {e}")
