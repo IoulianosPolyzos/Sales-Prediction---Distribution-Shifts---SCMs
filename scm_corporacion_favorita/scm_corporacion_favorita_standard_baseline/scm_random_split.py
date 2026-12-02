@@ -176,8 +176,7 @@ nx.draw_networkx_labels(
     ax=ax,
     font_size=10.5,
     font_weight="bold",
-    font_color="#1a202c",
-    zorder=4
+    font_color="#1a202c"
 )
 
 for idx, (u, v) in enumerate(macro_graph.edges()):
