@@ -130,97 +130,96 @@ print("PART 4 & 5: CAUSAL GRAPH ANALYSIS & BUILDING")
 feature_graph, causal_groups, macro_graph = build_feature_graph(train_df.columns)
 
 print(f"Feature-level graph: {feature_graph.number_of_nodes()} nodes, {feature_graph.number_of_edges()} edges")
-import math
 import matplotlib.patches as mpatches
 
-
-def _dist_point_to_segment(px, py, ax, ay, bx, by):
-    abx, aby = bx - ax, by - ay
-    ab_len2 = abx * abx + aby * aby
-    if ab_len2 == 0:
-        return math.hypot(px - ax, py - ay)
-    t = max(0.0, min(1.0, ((px - ax) * abx + (py - ay) * aby) / ab_len2))
-    proj_x, proj_y = ax + t * abx, ay + t * aby
-    return math.hypot(px - proj_x, py - proj_y)
-
-
-def _side_of_line(px, py, ax, ay, bx, by):
-    return (bx - ax) * (py - ay) - (by - ay) * (px - ax)
-
-
 graph_dir = Path(CONFIG['checkpoint_dir'])
-fig, ax = plt.subplots(figsize=(17, 12), dpi=180)
+
+layers = {}
+for node in nx.topological_sort(macro_graph):
+    preds = list(macro_graph.predecessors(node))
+    layers[node] = 0 if not preds else max(layers[p] for p in preds) + 1
+
+max_layer = max(layers.values())
+for node in macro_graph.nodes():
+    if macro_graph.out_degree(node) == 0:
+        layers[node] = max_layer
+
+layer_nodes = {}
+for node, l in layers.items():
+    layer_nodes.setdefault(l, []).append(node)
+
+pos = {}
+x_spacing = 3.8
+y_spacing = 1.9
+for l, nodes_in_l in sorted(layer_nodes.items()):
+    n = len(nodes_in_l)
+    for i, node in enumerate(nodes_in_l):
+        y = (n - 1) / 2.0 * y_spacing - i * y_spacing
+        pos[node] = (l * x_spacing, y)
+
+fig, ax = plt.subplots(figsize=(16, 9), dpi=200)
 fig.patch.set_facecolor("white")
 ax.set_facecolor("white")
 
-pos = nx.shell_layout(macro_graph, scale=3.2)
+box_w, box_h = 1.85, 0.62
 
-node_radius_data = 0.34
-node_size = 5200
-
-nodes_artist = nx.draw_networkx_nodes(
-    macro_graph,
-    pos,
-    ax=ax,
-    node_size=node_size,
-    node_color="#cfe8f5",
-    edgecolors="#2b6cb0",
-    linewidths=2.0,
-)
-if nodes_artist is not None:
-    nodes_artist.set_zorder(3)
-
-nx.draw_networkx_labels(
-    macro_graph,
-    pos,
-    ax=ax,
-    font_size=10.5,
-    font_weight="bold",
-    font_color="#1a202c"
-)
-
-for idx, (u, v) in enumerate(macro_graph.edges()):
+for u, v in macro_graph.edges():
     x1, y1 = pos[u]
     x2, y2 = pos[v]
+    sx, sy = x1 + box_w / 2.0, y1
+    tx, ty = x2 - box_w / 2.0, y2
 
-    rad = 0.14 if idx % 2 == 0 else -0.14
-
-    for w, (wx, wy) in pos.items():
-        if w in (u, v):
-            continue
-        dist = _dist_point_to_segment(wx, wy, x1, y1, x2, y2)
-        if dist < node_radius_data * 1.45:
-            side = _side_of_line(wx, wy, x1, y1, x2, y2)
-            # Καμπύλωσε προς την αντίθετη πλευρά από τον κόμβο w
-            rad = -0.32 if side >= 0 else 0.32
-            break
-
-    dx, dy = x2 - x1, y2 - y1
-    length = math.hypot(dx, dy)
-    if length > 0:
-        ux, uy = dx / length, dy / length
-        sx, sy = x1 + ux * node_radius_data, y1 + uy * node_radius_data
-        tx, ty = x2 - ux * node_radius_data, y2 - uy * node_radius_data
+    layer_diff = layers[v] - layers[u]
+    if layer_diff == 1:
+        rad = 0.04 if y1 >= y2 else -0.04
     else:
-        sx, sy, tx, ty = x1, y1, x2, y2
+        rad = 0.22 if (y1 + y2) >= 0 else -0.22
 
     arrow = mpatches.FancyArrowPatch(
         (sx, sy),
         (tx, ty),
         connectionstyle=f"arc3,rad={rad}",
-        arrowstyle="-|>,head_length=8,head_width=5",
+        arrowstyle="-|>,head_length=8,head_width=4.5",
         color="#4a5568",
-        linewidth=1.6,
-        alpha=0.9,
-        zorder=2
+        linewidth=1.5,
+        alpha=0.82,
+        zorder=1
     )
     ax.add_patch(arrow)
 
-ax.set_aspect("equal")
-ax.margins(0.15)
+for node, (x, y) in pos.items():
+    if macro_graph.in_degree(node) == 0:
+        facecolor, edgecolor = "#e6fffa", "#2c7a7b"
+    elif macro_graph.out_degree(node) == 0:
+        facecolor, edgecolor = "#fed7d7", "#c53030"
+    else:
+        facecolor, edgecolor = "#ebf8ff", "#2b6cb0"
+
+    box = mpatches.FancyBboxPatch(
+        (x - box_w / 2.0, y - box_h / 2.0),
+        box_w,
+        box_h,
+        boxstyle="round,pad=0.06,rounding_size=0.14",
+        facecolor=facecolor,
+        edgecolor=edgecolor,
+        linewidth=2.0,
+        zorder=3
+    )
+    ax.add_patch(box)
+    ax.text(
+        x, y, node.replace("_", " "),
+        ha="center", va="center",
+        fontsize=10.5, fontweight="bold", color="#1a202c",
+        zorder=4
+    )
+
+xs = [p[0] for p in pos.values()]
+ys = [p[1] for p in pos.values()]
+ax.set_xlim(min(xs) - box_w, max(xs) + box_w)
+ax.set_ylim(min(ys) - box_h * 2.2, max(ys) + box_h * 2.2)
 ax.axis("off")
 plt.tight_layout()
-plt.savefig(graph_dir / "macro_graph_favorita.png", dpi=180, bbox_inches="tight")
+plt.savefig(graph_dir / "macro_graph_favorita.png", dpi=200, bbox_inches="tight")
 plt.close(fig)
 # %%
 print("PART 6: FITTING STRUCTURAL CAUSAL MODEL ON TRAINING DATA")
