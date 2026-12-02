@@ -158,7 +158,7 @@ pos = nx.shell_layout(macro_graph, scale=3.2)
 node_radius_data = 0.34
 node_size = 5200
 
-nx.draw_networkx_nodes(
+nodes_artist = nx.draw_networkx_nodes(
     macro_graph,
     pos,
     ax=ax,
@@ -166,8 +166,9 @@ nx.draw_networkx_nodes(
     node_color="#cfe8f5",
     edgecolors="#2b6cb0",
     linewidths=2.0,
-    zorder=3
 )
+if nodes_artist is not None:
+    nodes_artist.set_zorder(3)
 
 nx.draw_networkx_labels(
     macro_graph,
