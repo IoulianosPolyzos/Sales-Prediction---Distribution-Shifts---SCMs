@@ -36,6 +36,7 @@ def get_favorita_definitions():
         ("Season", "Sales"),
         ("Holidays", "Product_Features"),
         ("Holidays", "Sales"),
+        ("Holidays", "Store_Activity"),
         ("Location", "Weather"),
         ("Location", "Store_Metadata"),
         ("Location", "Store_Activity"),
