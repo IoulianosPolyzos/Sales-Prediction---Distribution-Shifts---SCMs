@@ -202,7 +202,8 @@ def get_label_free_hybrid_weights(
 
     mechanism_candidates = [
         "transactions", "onpromotion", "family", "class", "perishable",
-        "temperature", "precipitation", "wind_speed", "humidity"
+        "weather_condition", "temperature", "precipitation", "wind_speed", "humidity",
+        "is_near_holiday", "holiday_proximity", "holiday_weight", "Is_Summer"
     ]
     shared_cols = [
         c for c in mechanism_candidates
@@ -217,8 +218,7 @@ def get_label_free_hybrid_weights(
         X_src_shared = X_s[shared_cols].copy()
         shared_cats = [
             c for c in shared_cols
-            if
-            c in cat_cols or X_src_shared[c].dtype == "object" or isinstance(X_syn_shared[c].dtype, pd.CategoricalDtype)
+            if c in cat_cols or X_src_shared[c].dtype == "object" or isinstance(X_syn_shared[c].dtype, pd.CategoricalDtype)
         ]
 
         for col in shared_cats:
@@ -237,9 +237,9 @@ def get_label_free_hybrid_weights(
 
         X_tr, X_va, y_tr, y_va = train_test_split(X_clf, y_clf, test_size=0.2, random_state=42, stratify=y_clf)
         clf = LGBMClassifier(
-            n_estimators=50,
-            max_depth=3,
-            num_leaves=8,
+            n_estimators=70,
+            max_depth=4,
+            num_leaves=15,
             learning_rate=0.05,
             n_jobs=4,
             random_state=42,
@@ -249,10 +249,10 @@ def get_label_free_hybrid_weights(
         auc = float(roc_auc_score(y_va, clf.predict_proba(X_va)[:, 1]))
 
         if auc > 0.52:
-            p_target = np.clip(clf.predict_proba(X_src_shared)[:, 1], 0.15, 0.85)
+            p_target = np.clip(clf.predict_proba(X_src_shared)[:, 1], 0.10, 0.90)
             ratio = p_target / (1.0 - p_target)
-            w_src = np.sqrt(ratio / np.mean(ratio))
-            w_src = np.clip(w_src, 0.4, 2.5)
+            w_src = (ratio / np.mean(ratio)) ** 0.75
+            w_src = np.clip(w_src, 0.25, 4.0)
             w_src = w_src / np.mean(w_src)
 
     wsyn = 3e-5
