@@ -343,7 +343,32 @@ def get_label_aware_hybrid_weights(
 
     imbalance = np.clip(n_src / n_adapt, 1.0, 25.0)
 
-    if mixed_test:
+    if target_col == "Weekly_Sales":
+        if mixed_test:
+            store_col = "Store" if "Store" in source_df.columns else (
+                "store_nbr" if "store_nbr" in source_df.columns else None)
+            disjoint_stores = False
+            if store_col is not None and store_col in adaptation_df.columns:
+                src_stores = set(source_df[store_col].astype(str).unique())
+                tgt_stores = set(adaptation_df[store_col].astype(str).unique())
+                disjoint_stores = len(src_stores & tgt_stores) == 0
+
+            if disjoint_stores:
+                if imbalance > 2.0:
+                    w_adapt = float(np.clip(6.0 + 0.18 * (imbalance - 1.0), 6.5, 10.5))
+                else:
+                    w_adapt = 3.5
+                target_syn_mass = 1200.0 * (fidelity ** 2)
+                wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.10))
+            else:
+                w_adapt = 1.35 if imbalance <= 8.0 else 1.05
+                target_syn_mass = 2000.0 * (fidelity ** 2)
+                wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.08))
+        else:
+            w_adapt = float(np.clip(1.0 + 0.35 * (imbalance - 1.0), 1.0, 6.0))
+            target_syn_mass = (0.35 * n_adapt * w_adapt) * (fidelity ** 1.5)
+            wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.50))
+    else:
         store_col = "Store" if "Store" in source_df.columns else (
             "store_nbr" if "store_nbr" in source_df.columns else None)
         disjoint_stores = False
@@ -353,20 +378,13 @@ def get_label_aware_hybrid_weights(
             disjoint_stores = len(src_stores & tgt_stores) == 0
 
         if disjoint_stores:
-            if imbalance > 2.0:
-                w_adapt = float(np.clip(6.0 + 0.18 * (imbalance - 1.0), 6.5, 10.5))
-            else:
-                w_adapt = 3.5
-            target_syn_mass = 1200.0 * (fidelity ** 2)
-            wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.10))
+            w_adapt = float(np.clip(1.5 + 0.12 * (imbalance - 1.0), 2.0, 3.2))
+            target_syn_mass = (0.15 * n_adapt * w_adapt) * (fidelity ** 1.5)
+            wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.04))
         else:
-            w_adapt = 1.35 if imbalance <= 8.0 else 1.05
-            target_syn_mass = 2000.0 * (fidelity ** 2)
-            wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.08))
-    else:
-        w_adapt = float(np.clip(1.0 + 0.35 * (imbalance - 1.0), 1.0, 6.0))
-        target_syn_mass = (0.35 * n_adapt * w_adapt) * (fidelity ** 1.5)
-        wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.50))
+            w_adapt = float(np.clip(1.05 + 0.02 * (imbalance - 1.0), 1.05, 1.35))
+            target_syn_mass = (0.04 * n_adapt * w_adapt) * (fidelity ** 1.5)
+            wsyn = float(np.clip(target_syn_mass / n_syn, 0.002, 0.015))
 
     weights = np.concatenate([
         np.ones(n_src, dtype=np.float64),
