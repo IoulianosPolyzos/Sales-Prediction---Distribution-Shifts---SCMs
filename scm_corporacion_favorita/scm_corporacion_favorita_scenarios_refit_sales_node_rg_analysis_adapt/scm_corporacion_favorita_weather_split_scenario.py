@@ -70,7 +70,7 @@ try:
         columns=["date", "id", "item_nbr", "DayOfWeek", "Month", "WeekOfYear", "Season"],
         errors='ignore'
     )
-    df = df.fillna(0)
+    #df = df.fillna(0)
 
     print(f"Dataset shape: {df.shape}")
     print(f"Weather_conditions distribution:")
@@ -183,7 +183,7 @@ scm = gcm.StructuralCausalModel(feature_graph)
 try:
     setup_mechanisms(scm, feature_graph, classifier_nodes, categorical_nodes, lgb_params)
     print(f"Fitting SCM on training data (Weather Conditions {CONFIG['source_weather']})...")
-    gcm.fit(scm, source_df)
+    gcm.fit(scm, source_df.fillna(0))
     print("✓ Initial fit complete")
 except Exception as e:
     print(f"ERROR: Failed to fit SCM: {e}")
@@ -200,7 +200,7 @@ try:
     refit_count = 0
     for node in nodes_to_refit:
         try:
-            fit_causal_model_of_target(scm, node, adaptation_df)
+            fit_causal_model_of_target(scm, node, adaptation_df.fillna(0))
             refit_count += 1
         except Exception as e:
             print(f"Failed refit on {node}: {e}")

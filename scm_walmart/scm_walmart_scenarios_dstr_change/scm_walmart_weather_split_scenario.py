@@ -75,7 +75,7 @@ try:
         columns=["Date","Season","DayOfWeek","Month","WeekOfYear"],
         errors='ignore'
     )
-    df = df.fillna(0)  # Keep original imputation strategy as requested
+    #df = df.fillna(0)  # Keep original imputation strategy as requested
 
     print(f"Dataset shape: {df.shape}")
     print(f"Unique Weather Conditions: {df['weather_condition'].nunique()}")
@@ -177,7 +177,7 @@ try:
 
     # The SCM is trained directly on the mixed dataset, automatically
     # learning local weather behaviors without needing a separate Domain Adaptation step.
-    gcm.fit(scm, train_df)
+    gcm.fit(scm, train_df.fillna(0))
     print("✓ Mixed SCM fit complete")
 
 except Exception as e:

@@ -70,7 +70,7 @@ try:
         columns=["date", "id", "item_nbr", "DayOfWeek", "Month", "WeekOfYear"],
         errors='ignore'
     )
-    df = df.fillna(0)
+    #df = df.fillna(0)
 
     print(f"Dataset shape: {df.shape}")
     if 'Season' in df.columns:
@@ -197,7 +197,7 @@ try:
 
     # The SCM is trained directly on the mixed dataset, automatically
     # learning multi-season behaviors simultaneously.
-    gcm.fit(scm, train_df)
+    gcm.fit(scm, train_df.fillna(0))
     print("✓ Mixed SCM fit complete")
 
 except Exception as e:

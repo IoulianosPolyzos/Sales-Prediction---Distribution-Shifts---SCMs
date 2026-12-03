@@ -62,7 +62,7 @@ try:
 
     # Drop redundant columns
     df = df.drop(columns=["date", "id", "item_nbr", "Season", "DayOfWeek", "Month", "WeekOfYear"], errors='ignore')
-    df = df.fillna(0)
+    #df = df.fillna(0)
 
     print(f"Dataset shape: {df.shape}")
     print(f"Is_Christmas_Season distribution:")
@@ -163,7 +163,7 @@ try:
     setup_mechanisms(scm, feature_graph, classifier_nodes, categorical_nodes, lgb_params)
     print("Fitting SCM on Dtrain (90% Normal + 10% Christmas)...")
 
-    gcm.fit(scm, train_df)
+    gcm.fit(scm, train_df.fillna(0))
     print("✓ Mixed SCM fit complete")
 except Exception as e:
     print(f"ERROR: Failed to fit SCM: {e}")

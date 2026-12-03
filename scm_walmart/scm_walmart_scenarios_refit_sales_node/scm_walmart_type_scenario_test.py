@@ -77,7 +77,7 @@ try:
         columns=["Date", "Season", "DayOfWeek", "Month", "WeekOfYear"],
         errors='ignore'
     )
-    df = df.fillna(0)
+    #df = df.fillna(0)
 
     # Coerce Store identifier to an integer format for precise filtering
     df['Store'] = pd.to_numeric(df['Store'], errors='coerce').fillna(-1).astype(int)
@@ -191,7 +191,7 @@ scm = gcm.StructuralCausalModel(feature_graph)
 try:
     setup_mechanisms(scm, feature_graph, classifier_nodes, categorical_nodes, lgb_params)
     print(f"Fitting SCM on training data (Store Types {CONFIG['source_store_types']})...")
-    gcm.fit(scm, source_df)
+    gcm.fit(scm, source_df.fillna(0))
 
     print("✓ Initial fit complete")
 except Exception as e:
@@ -212,7 +212,7 @@ try:
     refit_count = 0
     for node in nodes_to_refit:
         try:
-            fit_causal_model_of_target(scm, node, adaptation_df)
+            fit_causal_model_of_target(scm, node, adaptation_df.fillna(0))
             refit_count += 1
         except Exception as e:
             print(f"Failed refit on {node}: {e}")

@@ -71,7 +71,7 @@ try:
         columns=["Date","Season","DayOfWeek","Month","WeekOfYear"],
         errors='ignore'
     )
-    df = df.fillna(0)
+    #df = df.fillna(0)
 
     print(f"Dataset shape: {df.shape}")
     print(f"IsHoliday distribution:")
@@ -194,7 +194,7 @@ try:
 
     # The SCM is trained directly on the mixed dataset, automatically
     # learning regular and holiday behaviors simultaneously.
-    gcm.fit(scm, train_df)
+    gcm.fit(scm, train_df.fillna(0))
     print("✓ Mixed SCM fit complete")
 except Exception as e:
     print(f"ERROR: Failed to fit SCM: {e}")

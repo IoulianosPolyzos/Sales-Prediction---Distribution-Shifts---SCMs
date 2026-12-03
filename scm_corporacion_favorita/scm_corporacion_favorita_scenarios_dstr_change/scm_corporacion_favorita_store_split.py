@@ -67,7 +67,7 @@ try:
         columns=["date", "id", "item_nbr", "DayOfWeek", "Month", "WeekOfYear", "Season"],
         errors='ignore'
     )
-    df = df.fillna(0)
+    #df = df.fillna(0)
 
     # Ensure store_nbr is an integer for correct filtering
     df['store_nbr'] = pd.to_numeric(df['store_nbr'], errors='coerce').fillna(-1).astype(int)
@@ -179,7 +179,7 @@ try:
 
     # The SCM is trained directly on the mixed dataset, automatically
     # learning local store behaviors without needing a separate Domain Adaptation step.
-    gcm.fit(scm, train_df)
+    gcm.fit(scm, train_df.fillna(0))
     print("✓ Mixed SCM fit complete")
 
 except Exception as e:
