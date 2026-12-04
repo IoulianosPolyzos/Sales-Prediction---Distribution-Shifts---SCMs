@@ -134,6 +134,7 @@ import matplotlib.patches as mpatches
 
 graph_dir = Path(CONFIG['checkpoint_dir'])
 
+# 1. Υπολογισμός τοπολογικού επιπέδου (Top -> Bottom)
 layers = {}
 for node in nx.topological_sort(macro_graph):
     preds = list(macro_graph.predecessors(node))
@@ -148,41 +149,70 @@ layer_nodes = {}
 for node, l in layers.items():
     layer_nodes.setdefault(l, []).append(node)
 
+pos_x_order = {node: i for l in layer_nodes for i, node in enumerate(layer_nodes[l])}
+for _ in range(4):
+    for l in range(1, max_layer + 1):
+        layer_nodes[l].sort(
+            key=lambda n: np.mean([pos_x_order[p] for p in macro_graph.predecessors(n)])
+            if list(macro_graph.predecessors(n)) else pos_x_order[n]
+        )
+        for i, n in enumerate(layer_nodes[l]):
+            pos_x_order[n] = i
+
 pos = {}
-x_spacing = 3.8
-y_spacing = 1.9
+x_spacing = 4.6
+y_spacing = 3.2
 for l, nodes_in_l in sorted(layer_nodes.items()):
     n = len(nodes_in_l)
     for i, node in enumerate(nodes_in_l):
-        y = (n - 1) / 2.0 * y_spacing - i * y_spacing
-        pos[node] = (l * x_spacing, y)
+        x = (i - (n - 1) / 2.0) * x_spacing
+        y = -l * y_spacing
+        pos[node] = (x, y)
 
-fig, ax = plt.subplots(figsize=(16, 9), dpi=200)
+fig, ax = plt.subplots(figsize=(18, 13), dpi=220)
 fig.patch.set_facecolor("white")
 ax.set_facecolor("white")
 
-box_w, box_h = 1.85, 0.62
+box_w, box_h = 2.5, 0.78
+
+skip_left_idx = 0
+skip_right_idx = 0
 
 for u, v in macro_graph.edges():
     x1, y1 = pos[u]
     x2, y2 = pos[v]
-    sx, sy = x1 + box_w / 2.0, y1
-    tx, ty = x2 - box_w / 2.0, y2
-
     layer_diff = layers[v] - layers[u]
+
+    is_direct_to_target = (macro_graph.out_degree(v) == 0 and layer_diff > 1)
+    edge_color = "#c53030" if is_direct_to_target else "#4a5568"
+    edge_style = "--" if is_direct_to_target else "-"
+    edge_alpha = 0.65 if is_direct_to_target else 0.88
+
     if layer_diff == 1:
-        rad = 0.04 if y1 >= y2 else -0.04
+        sx, sy = x1, y1 - box_h / 2.0
+        tx, ty = x2, y2 + box_h / 2.0
+        rad = 0.0
     else:
-        rad = 0.22 if (y1 + y2) >= 0 else -0.22
+        if x1 <= 0:
+            sx, sy = x1 - box_w / 2.0, y1
+            tx, ty = x2 - box_w / 2.0, y2
+            rad = 0.28 + 0.07 * skip_left_idx
+            skip_left_idx += 1
+        else:
+            sx, sy = x1 + box_w / 2.0, y1
+            tx, ty = x2 + box_w / 2.0, y2
+            rad = -(0.28 + 0.07 * skip_right_idx)
+            skip_right_idx += 1
 
     arrow = mpatches.FancyArrowPatch(
         (sx, sy),
         (tx, ty),
         connectionstyle=f"arc3,rad={rad}",
         arrowstyle="-|>,head_length=8,head_width=4.5",
-        color="#4a5568",
-        linewidth=1.5,
-        alpha=0.82,
+        color=edge_color,
+        linestyle=edge_style,
+        linewidth=1.6,
+        alpha=edge_alpha,
         zorder=1
     )
     ax.add_patch(arrow)
@@ -199,27 +229,27 @@ for node, (x, y) in pos.items():
         (x - box_w / 2.0, y - box_h / 2.0),
         box_w,
         box_h,
-        boxstyle="round,pad=0.06,rounding_size=0.14",
+        boxstyle="round,pad=0.06,rounding_size=0.15",
         facecolor=facecolor,
         edgecolor=edgecolor,
-        linewidth=2.0,
+        linewidth=2.2,
         zorder=3
     )
     ax.add_patch(box)
     ax.text(
         x, y, node.replace("_", " "),
         ha="center", va="center",
-        fontsize=10.5, fontweight="bold", color="#1a202c",
+        fontsize=11, fontweight="bold", color="#1a202c",
         zorder=4
     )
 
 xs = [p[0] for p in pos.values()]
 ys = [p[1] for p in pos.values()]
-ax.set_xlim(min(xs) - box_w, max(xs) + box_w)
-ax.set_ylim(min(ys) - box_h * 2.2, max(ys) + box_h * 2.2)
+ax.set_xlim(min(xs) - box_w * 2.2, max(xs) + box_w * 2.2)
+ax.set_ylim(min(ys) - box_h * 1.8, max(ys) + box_h * 1.8)
 ax.axis("off")
 plt.tight_layout()
-plt.savefig(graph_dir / "macro_graph_favorita.png", dpi=200, bbox_inches="tight")
+plt.savefig(graph_dir / "macro_graph_favorita.png", dpi=220, bbox_inches="tight")
 plt.close(fig)
 # %%
 print("PART 6: FITTING STRUCTURAL CAUSAL MODEL ON TRAINING DATA")
