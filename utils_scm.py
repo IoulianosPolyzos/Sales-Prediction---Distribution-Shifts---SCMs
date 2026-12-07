@@ -260,47 +260,6 @@ def get_label_free_hybrid_weights(
         np.full(len(synthetic_df), wsyn, dtype=np.float64)
     ])
     return weights, wsyn, auc, active_ratio
-# def get_label_free_hybrid_weights(
-#     source_df, adaptation_df, synthetic_df, feature_graph, target_col, categorical_nodes
-# ):
-#     X_s = source_df.drop(columns=[target_col], errors="ignore")
-#     X_t = adaptation_df.drop(columns=[target_col], errors="ignore")[X_s.columns]
-#
-#     cat_cols = [c for c in X_s.columns if c in categorical_nodes or X_s[c].dtype == "object"]
-#     unseen_binary_flag = False
-#     unseen_entity_id = False
-#
-#     for col in cat_cols:
-#         src_vals = set(X_s[col].astype(str).unique())
-#         tgt_vals = set(X_t[col].astype(str).unique())
-#         unseen_vals = tgt_vals - src_vals
-#         if len(unseen_vals) > 0:
-#             all_vals = src_vals | tgt_vals
-#             if all_vals <= {"0", "1"}:
-#                 unseen_binary_flag = True
-#             elif len(all_vals) > 10:
-#                 unseen_entity_id = True
-#
-#     active_cols = [c for c in X_s.columns if c in feature_graph.predecessors(target_col)]
-#     active_ratio = len(active_cols) / max(len(X_s.columns), 1)
-#     n_syn = max(len(synthetic_df), 1)
-#
-#     if unseen_binary_flag:
-#         wsyn = float(np.clip(10000.0 / n_syn, 0.01, 0.65))
-#         auc = 0.99
-#     elif unseen_entity_id:
-#         wsyn = float(np.clip(200.0 / n_syn, 0.0003, 0.005))
-#         auc = 1.00
-#     else:
-#         wsyn = float(np.clip(180.0 / n_syn, 0.001, 0.002))
-#         auc = 0.50
-#
-#     weights = np.concatenate([
-#         np.ones(len(source_df), dtype=np.float64),
-#         np.full(len(synthetic_df), wsyn, dtype=np.float64)
-#     ])
-#     return weights, wsyn, auc, active_ratio
-
 
 def get_label_aware_hybrid_weights(
     source_df,
