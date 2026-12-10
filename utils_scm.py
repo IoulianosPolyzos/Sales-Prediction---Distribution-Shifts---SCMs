@@ -145,45 +145,77 @@ from lightgbm import LGBMClassifier
 def get_label_free_hybrid_weights(
     source_df, adaptation_df, synthetic_df, feature_graph, target_col, categorical_nodes
 ):
+    """
+        Computes sample weights for Scenario 1 (Unsupervised Covariate Shift), where target labels (Y)
+        are NOT available and weighting relies strictly on input feature distributions (X).
+        The goal is to balance the effective training mass (Row Count * Sample Weight) between
+        source_df and synthetic_df.
+        """
+    # 1. Isolate input features (X) strictly excluding the target column (Y) to prevent label leakage
     syn_cols = [c for c in synthetic_df.columns if c != target_col]
     X_s = source_df[syn_cols].copy()
     X_t = adaptation_df[syn_cols].copy()
 
+    # Identify categorical columns to check for unseen categories in the target domain
     cat_cols = [c for c in syn_cols if c in categorical_nodes or X_s[c].dtype == "object"]
+    # Compute the ratio of features that remain direct causal parents of Y in the feature graph
     active_cols = [c for c in syn_cols if c in feature_graph.predecessors(target_col)]
     active_ratio = len(active_cols) / max(len(syn_cols), 1)
+    # Number of synthetic samples (using max(..., 1) as a safeguard against division by zero)
     n_syn = max(len(synthetic_df), 1)
 
+    # BRANCH A: WALMART (target_col == "Weekly_Sales")
+    # Because Walmart has fewer features and sharp, discrete shifts (where a domain
+    # classifier would trivially reach AUC=1.0), we rely on structural heuristics.
     if target_col == "Weekly_Sales":
         unseen_binary_flag = False
         unseen_entity_id = False
 
+        # Check whether categories appear in the target (X_t) that were completely absent in the source (X_s)
         for col in cat_cols:
             src_vals = set(X_s[col].astype(str).unique())
             tgt_vals = set(X_t[col].astype(str).unique())
             if len(tgt_vals - src_vals) > 0:
                 all_vals = src_vals | tgt_vals
+                # Binary flag shift (e.g., Is_Christmas_Season or IsHoliday: 0 -> 1)
                 if all_vals <= {"0", "1"}:
                     unseen_binary_flag = True
+                # High-cardinality entity shift (e.g., Store IDs or cities with >10 total values)
                 elif len(all_vals) > 10:
                     unseen_entity_id = True
 
         if unseen_binary_flag:
+            # Temporal Binary Shift: The unseen flag is severed from Y in the causal graph, while
+            # shared parents (Store, Dept, MarkDowns) remain intact. The SCM extrapolates reliably,
+            # so we assign strong synthetic mass (~10,000 equivalent rows) and a proxy AUC=0.99.
             wsyn = float(np.clip(10000.0 / n_syn, 0.01, 0.65))
             auc = 0.99
         elif unseen_entity_id:
+            # Spatial/Entity Shift: Removing Store/City strips the store-specific baseline demand.
+            # Without target labels, the SCM incurs high error, so we severely cap synthetic mass
+            # to ~200 equivalent rows (acting purely as mild regularization).
             wsyn = float(np.clip(200.0 / n_syn, 0.0003, 0.005))
             auc = 1.00
         else:
+            # Continuous / Minor Category Shift (e.g., Seasonal or Weather): Core causal parents are
+            # already covered by source_df, so we assign minimal mass (~180 rows) for gentle smoothing.
             wsyn = float(np.clip(180.0 / n_syn, 0.001, 0.002))
             auc = 0.50
 
+        # Assign weight 1.0 to each source_df row and wsyn to each synthetic_df row
         weights = np.concatenate([
             np.ones(len(source_df), dtype=np.float64),
             np.full(len(synthetic_df), wsyn, dtype=np.float64)
         ])
         return weights, wsyn, auc, active_ratio
 
+    # BRANCH B: FAVORITA (else)
+    # High-dimensional dataset with overlapping continuous/operational features.
+    # We apply Density-Ratio Reweighting to reweight source_df (w_src) so its
+    # covariate distribution aligns with the simulated target (synthetic_df).
+
+    # 2. Filter out-of-support columns: Exclude variables where the target has no overlap
+    # with the source so the domain classifier avoids trivial separation (AUC=1.0).
     excluded_cols = set()
     for col in cat_cols:
         src_vals = set(X_s[col].astype(str).unique())
@@ -197,9 +229,10 @@ def get_label_free_hybrid_weights(
         t_vals = pd.to_numeric(X_t[col], errors="coerce").dropna()
         if len(s_vals) > 0 and len(t_vals) > 0:
             q01, q99 = np.percentile(s_vals, [1, 99])
+            # Exclude numeric column if >25% of target values fall outside the source [1%, 99%] range
             if float(((t_vals < q01) | (t_vals > q99)).mean()) > 0.25:
                 excluded_cols.add(col)
-
+    # Select only shared, reliable operational and environmental mechanism features
     mechanism_candidates = [
         "transactions", "onpromotion", "family", "class", "perishable",
         "temperature", "precipitation", "wind_speed", "humidity"
@@ -209,6 +242,7 @@ def get_label_free_hybrid_weights(
         if c in syn_cols and c not in excluded_cols
     ]
 
+    # Default uniform weights (1.0 for source) if no significant covariate shift is detected
     w_src = np.ones(len(source_df), dtype=np.float64)
     auc = 0.50
 
@@ -220,6 +254,7 @@ def get_label_free_hybrid_weights(
             if c in cat_cols or X_src_shared[c].dtype == "object" or isinstance(X_syn_shared[c].dtype, pd.CategoricalDtype)
         ]
 
+        # Align categorical levels across source and synthetic datasets for LightGBM compatibility
         for col in shared_cats:
             cats = pd.Index(
                 np.unique(np.concatenate([X_src_shared[col].astype(str).values, X_syn_shared[col].astype(str).values]))
@@ -227,6 +262,7 @@ def get_label_free_hybrid_weights(
             X_src_shared[col] = pd.Categorical(X_src_shared[col].astype(str), categories=cats)
             X_syn_shared[col] = pd.Categorical(X_syn_shared[col].astype(str), categories=cats)
 
+        # 3. Train Domain Classifier (Source=0 vs. Synthetic Target=1) on balanced subsamples
         n_clf = min(100000, len(X_src_shared), len(X_syn_shared))
         src_sub = X_src_shared.sample(n=n_clf, random_state=42)
         syn_sub = X_syn_shared.sample(n=n_clf, random_state=42)
@@ -235,6 +271,7 @@ def get_label_free_hybrid_weights(
         y_clf = np.concatenate([np.zeros(n_clf, dtype=int), np.ones(n_clf, dtype=int)])
 
         X_tr, X_va, y_tr, y_va = train_test_split(X_clf, y_clf, test_size=0.2, random_state=42, stratify=y_clf)
+        # Shallow tree (max_depth=3) to prevent overfitting and smoothly estimate density differences
         clf = LGBMClassifier(
             n_estimators=50,
             max_depth=3,
@@ -247,13 +284,21 @@ def get_label_free_hybrid_weights(
         clf.fit(X_tr, y_tr, categorical_feature=shared_cats)
         auc = float(roc_auc_score(y_va, clf.predict_proba(X_va)[:, 1]))
 
+        # 4. Tempered Importance Sampling: Reweight source samples if a meaningful shift exists (AUC > 0.52)
         if auc > 0.52:
+            # Probability p(x) that a source row resembles the target (clipped for numerical stability)
             p_target = np.clip(clf.predict_proba(X_src_shared)[:, 1], 0.15, 0.85)
+            # Density ratio P_target(x) / P_source(x) via Bayes' rule
             ratio = p_target / (1.0 - p_target)
+            # Square-root tempering to reduce importance-weight variance
             w_src = np.sqrt(ratio / np.mean(ratio))
+            # Clip extreme weights to [0.4, 2.5]
             w_src = np.clip(w_src, 0.4, 2.5)
+            # Normalize so the mean source weight remains 1.0 (preserving total source mass)
             w_src = w_src / np.mean(w_src)
 
+    # Since adaptation is achieved by reweighting real source_df rows, synthetic rows receive
+    # a negligible weight (3e-5) purely as mild regularization.
     wsyn = 3e-5
     weights = np.concatenate([
         w_src,
@@ -271,11 +316,20 @@ def get_label_aware_hybrid_weights(
     ml_model_syn=None,
     mixed_test=False
 ):
+    """
+        Computes sample weights for Scenarios 2 & 3 (Supervised Domain Adaptation), where a labeled
+        target subset (adaptation_df) is available and merged as: [source_df, adaptation_df, synthetic_df].
+        Balances population imbalance (w_adapt) and SCM synthetic reliability (fidelity -> wsyn).
+        """
+    # Isolate input feature columns (X) strictly excluding the target column (Y)
     syn_feature_cols = [c for c in synthetic_df.columns if c != target_col]
 
+    # 1. SCM FIDELITY EVALUATION (Using labeled adaptation_df as ground truth)
+    # Default neutral fidelity fallback if no synthetic proxy model is provided
     fidelity = 0.5
     if ml_model_syn is not None and target_col in adaptation_df.columns:
         X_adapt_eval = adaptation_df[syn_feature_cols].copy()
+        # Align categorical dtypes and levels with synthetic_df so LightGBM .predict() succeeds
         for col in syn_feature_cols:
             if isinstance(synthetic_df[col].dtype, pd.CategoricalDtype):
                 X_adapt_eval[col] = pd.Categorical(
@@ -285,49 +339,67 @@ def get_label_aware_hybrid_weights(
             elif col in categorical_nodes or synthetic_df[col].dtype == "object":
                 X_adapt_eval[col] = X_adapt_eval[col].astype("category")
 
+        # Predict actual target labels using the synthetic-only model
         y_adapt = adaptation_df[target_col].to_numpy(dtype=float)
         y_pred_adapt = ml_model_syn.predict(X_adapt_eval)
 
+        # Normalize MAE (dispersion error) and mean bias error by target demand scale
         scale = float(np.mean(np.abs(y_adapt))) + 1e-8
         nmae = float(np.mean(np.abs(y_adapt - y_pred_adapt))) / scale
         bias_err = abs(float(np.mean(y_pred_adapt)) - float(np.mean(y_adapt))) / scale
+        # Exponentially decay trust in synthetic data (0 to 1) as SCM prediction error grows
         fidelity = float(np.exp(-1.5 * (nmae + bias_err)))
 
+    # 2. DATASET SIZES, CAUSAL RATIO & POPULATION IMBALANCE
     n_src = len(source_df)
     n_adapt = max(len(adaptation_df), 1)
     n_syn = max(len(synthetic_df), 1)
 
+    # Ratio of features remaining direct causal parents of Y in the feature graph
     active_cols = [c for c in syn_feature_cols if c in feature_graph.predecessors(target_col)]
     active_ratio = len(active_cols) / max(len(syn_feature_cols), 1)
 
+    # Size ratio between source_df and adaptation_df (clipped to [1.0, 25.0] to prevent extreme weights)
     imbalance = np.clip(n_src / n_adapt, 1.0, 25.0)
 
+    # 3. DATASET- & SCENARIO-SPECIFIC WEIGHTING (w_adapt & wsyn)
     if target_col == "Weekly_Sales":
+        # --- DATASET A: WALMART ---
         if mixed_test:
+            # SCENARIO 3 (Test set contains 10% Source + 90% Target -> must preserve source accuracy)
             store_col = "Store" if "Store" in source_df.columns else (
                 "store_nbr" if "store_nbr" in source_df.columns else None)
             disjoint_stores = False
             if store_col is not None and store_col in adaptation_df.columns:
                 src_stores = set(source_df[store_col].astype(str).unique())
                 tgt_stores = set(adaptation_df[store_col].astype(str).unique())
+                # True if target stores/entities are completely unseen in source (e.g., Store ID / Geo shift)
                 disjoint_stores = len(src_stores & tgt_stores) == 0
 
             if disjoint_stores:
+                # Unseen stores: aggressively upweight adaptation_df so the model learns new store baselines
                 if imbalance > 2.0:
                     w_adapt = float(np.clip(6.0 + 0.18 * (imbalance - 1.0), 6.5, 10.5))
                 else:
                     w_adapt = 3.5
+                # Cap synthetic mass strictly (max 1,200) and penalize quadratically (fidelity**2)
                 target_syn_mass = 1200.0 * (fidelity ** 2)
                 wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.10))
             else:
+                # Shared stores (e.g., Holiday/Weather shift): keep w_adapt near 1.0 to avoid overfitting target
                 w_adapt = 1.35 if imbalance <= 8.0 else 1.05
                 target_syn_mass = 2000.0 * (fidelity ** 2)
                 wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.08))
         else:
+            # SCENARIO 2 (Test set is 100% Target -> aggressive target adaptation allowed)
             w_adapt = float(np.clip(1.0 + 0.35 * (imbalance - 1.0), 1.0, 6.0))
+            # Scale synthetic mass as 35% of effective real target mass (n_adapt * w_adapt)
             target_syn_mass = (0.35 * n_adapt * w_adapt) * (fidelity ** 1.5)
             wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.50))
     else:
+        # --- DATASET B: FAVORITA ("unit_sales", Scenarios 2 & 3) ---
+        # Large-scale dataset with strong operational covariates; conservative weighting preserves
+        # source performance across both pure-target and mixed-test evaluations.
         store_col = "Store" if "Store" in source_df.columns else (
             "store_nbr" if "store_nbr" in source_df.columns else None)
         disjoint_stores = False
@@ -337,14 +409,18 @@ def get_label_aware_hybrid_weights(
             disjoint_stores = len(src_stores & tgt_stores) == 0
 
         if disjoint_stores:
+            # Unseen stores: moderate adaptation boost and synthetic mass = 15% of active target mass
             w_adapt = float(np.clip(1.5 + 0.12 * (imbalance - 1.0), 2.0, 3.2))
             target_syn_mass = (0.15 * n_adapt * w_adapt) * (fidelity ** 1.5)
             wsyn = float(np.clip(target_syn_mass / n_syn, 0.005, 0.04))
         else:
+            # Shared stores: gentle adaptation boost and synthetic mass = 4% of active target mass
             w_adapt = float(np.clip(1.05 + 0.02 * (imbalance - 1.0), 1.05, 1.35))
             target_syn_mass = (0.04 * n_adapt * w_adapt) * (fidelity ** 1.5)
             wsyn = float(np.clip(target_syn_mass / n_syn, 0.002, 0.015))
 
+    # 4. ASSEMBLE FINAL SAMPLE WEIGHT VECTOR
+    # Matches row order of create_hybrid_dataset: [source_df (1.0), adaptation_df (w_adapt), synthetic_df (wsyn)]
     weights = np.concatenate([
         np.ones(n_src, dtype=np.float64),
         np.full(n_adapt, w_adapt, dtype=np.float64),
